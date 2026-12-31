@@ -1,0 +1,222 @@
+TASK & WRITING LOG — SETUP GUIDE
+
+A personal task manager that connects Claude to your Notion workspace, with a standalone app you can bookmark on your phone or desktop.
+
+
+WHAT YOU’RE BUILDING
+
+- A Notion database that holds all your tasks across all your projects
+- A Claude connection that lets you update tasks by just telling Claude what you finished
+- A standalone web app (hosted free on GitHub Pages) for viewing and updating tasks
+- A Cloudflare Worker (free) that lets the app talk to Notion
+
+Time required: About 45–60 minutes for the full setup.
+
+
+WHAT COSTS MONEY
+
+Claude Pro (paid) is required for the Notion connector. This is what lets Claude read and write to your Notion database directly from a conversation. Everything else in this guide is free.
+
+
+PART 1: SET UP YOUR NOTION DATABASE
+
+You’ll need: A free Notion account at notion.so
+
+1. In Notion, create a new database. Call it Project Tasks.
+
+2. Add these properties to the database (Notion calls them “columns”):
+
+   Property name    Type
+   -------------    ---------------
+   Task             Title (default)
+   Status           Select
+   Project          Select
+   Due Date         Date
+   Week             Select
+   Notes            Text
+   Critical         Checkbox
+
+3. For the Status property, add these options:
+
+   - To Do
+   - In Progress
+   - Done
+   - Blocked
+
+4. For the Project property, add your project names. For example:
+
+   - 📖 Book
+   - 🌿 Office
+   - 🐱 Bathroom
+   - 🧹 Housekeeping
+   - 🌻 Daily Life
+
+   Use whatever projects are relevant to your life. The emojis are optional but help visually.
+
+5. Copy your database ID. Open the database in your browser — the URL will look like:
+
+   https://notion.so/yourname/cb42dd6ed93c4c48a71db5aafe83293e?v=...
+
+   The long string of letters and numbers between the last / and the ? is your database ID. Save it somewhere.
+
+
+PART 2: CONNECT NOTION TO CLAUDE
+
+You’ll need: Claude Pro
+
+1. Go to claude.ai and make sure you’re logged into your Pro account.
+
+2. Go to Settings → Connections and find Notion. Connect it and authorize Claude to access your workspace.
+
+3. Once connected, open a new conversation. Click the + icon next to the message box, then Connectors, and toggle Notion on.
+
+4. Test it by asking: “Can you see my Notion workspace?”
+
+
+PART 3: SET UP YOUR SCHEDULE CHATS
+
+This is how you’ll tell Claude when you’ve finished tasks. You can have one chat per project, or one chat for everything — whatever works for you.
+
+In each schedule chat you want to use for task updates:
+
+1. Enable Notion (click + → Connectors → toggle Notion on)
+
+2. Paste this into the conversation as your first message, then customize the project names to match yours:
+
+--------------------------------------------------
+
+Task sync instructions
+
+When I tell you I’ve completed tasks, update them to Done in my Notion Project Tasks database (ID: YOUR_DATABASE_ID_HERE). I’ll tell you the task names — you find them in the database and mark them Done.
+
+When I add new tasks, create them in the same database with the correct Project, Status, Due Date, Notes, and Critical fields. Projects are: 📖 Book, 🌿 Office, 🐱 Bathroom, 🧹 Housekeeping, 🌻 Daily Life.
+
+When I ask for a status update, pull my current task list from Notion and summarize it.
+
+My Notion connection is active in this chat. Just use it.
+
+--------------------------------------------------
+
+Replace YOUR_DATABASE_ID_HERE with the database ID you copied in Part 1. Replace the project names with your own.
+
+
+PART 4: CREATE A NOTION INTEGRATION TOKEN
+
+The web app needs its own way to read your Notion database. This is separate from the Claude connection.
+
+1. Go to notion.so/my-integrations in your browser. If you don’t see a clear option, look for a link that says “Develop your own connections” at the bottom of Settings → Connections.
+
+2. Click + New connection, give it a name (anything — “My Tasks App” works), and submit.
+
+3. Click the ··· next to the connection you just created and copy the token. It starts with ntn_.
+
+4. Go back to your Project Tasks database in Notion, click the ··· menu in the top right, go to Connections, and add the integration you just created. Notion requires this step before the integration can read the database.
+
+
+PART 5: SET UP THE CLOUDFLARE WORKER (CORS PROXY)
+
+Notion blocks direct browser requests for security reasons. This free Cloudflare Worker acts as a go-between.
+
+1. Go to workers.cloudflare.com and create a free account.
+
+2. Click Create application → Start with Hello World → Deploy.
+
+3. On the worker overview page, click Edit code.
+
+4. Select all the existing code and replace it with this:
+
+--------------------------------------------------
+
+export default {
+  async fetch(request) {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { headers: cors() })
+    }
+    const url = new URL(request.url)
+    const target = 'https://api.notion.com' + url.pathname + url.search
+    const res = await fetch(target, {
+      method: request.method,
+      headers: {
+        'Authorization': request.headers.get('Authorization'),
+        'Content-Type': 'application/json',
+        'Notion-Version': '2022-06-28'
+      },
+      body: request.method !== 'GET' ? request.body : undefined
+    })
+    const data = await res.text()
+    return new Response(data, {
+      status: res.status,
+      headers: { ...cors(), 'Content-Type': 'application/json' }
+    })
+  }
+}
+
+function cors() {
+  return {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,Notion-Version'
+  }
+}
+
+--------------------------------------------------
+
+5. Click Deploy.
+
+6. Copy your worker URL — it looks like https://your-worker-name.your-username.workers.dev. Save it somewhere.
+
+
+PART 6: SET UP THE WEB APP
+
+1. Download the tasks.html file. (Your friend who shared this with you can send it to you.)
+
+2. Rename it to index.html.
+
+3. Go to github.com and create a free account if you don’t have one.
+
+4. Create a new repository: click + → New repository → name it my-tasks → set it to Public → click Create repository.
+
+5. Upload your index.html file to the repository.
+
+6. Go to Settings → Pages → under Source, select Deploy from a branch → choose main → click Save.
+
+7. After about 60 seconds, your app will be live at https://yourusername.github.io/my-tasks.
+
+
+PART 7: FIRST-TIME APP SETUP
+
+1. Open your app URL in a browser.
+
+2. You’ll see a setup screen. Fill in:
+
+   - Notion Integration Token: the ntn_ token from Part 4
+   - Database ID: your database ID from Part 1
+   - Proxy URL: your Cloudflare worker URL from Part 5 — no trailing slash
+
+3. Click Connect and open.
+
+The app will sync your tasks from Notion. If you see a red error banner, the most common cause is a trailing slash on the proxy URL — remove it and try again.
+
+Add it to your phone’s home screen: Open the app in Safari → tap the Share icon → Add to Home Screen. It will open like a regular app from then on.
+
+
+HOW TO USE IT DAY-TO-DAY
+
+Updating task status: Tap any task in the app to cycle it through To Do → In Progress → Done → Blocked. Or tell Claude in your schedule chat: “I finished [task name]” and Claude will update Notion directly.
+
+Adding tasks: Tell Claude in any schedule chat: “Add a new task: [description], Project: [project name], due [date].”
+
+Weekly snapshots: Use the Snapshot tab in the app to log your intention at the start of each week and a reflection at the end. Over time the Metrics tab will show you patterns — what you complete reliably, what tends to slip.
+
+Refreshing the app: The app loads task data from Notion each time it syncs. Hit the ↻ button in the top right to pull the latest.
+
+
+TROUBLESHOOTING
+
+“Sync failed: Invalid request URL” — Check your proxy URL in Settings. Make sure there’s no trailing slash and it starts with https://.
+
+“Sync failed: Load failed” — The CORS proxy isn’t set up yet, or the proxy URL wasn’t saved. Go through Part 5 and make sure the proxy URL is entered in the app setup screen.
+
+“Sync failed: unauthorized” — Your Notion token is wrong, expired, or the integration hasn’t been granted access to the database. Re-check Part 4, especially the step where you add the integration to the database.
+
+The Notion connector isn’t working in Claude — Make sure Notion is toggled on in the specific conversation (click + → Connectors). The account-level connection doesn’t automatically activate in every chat.
